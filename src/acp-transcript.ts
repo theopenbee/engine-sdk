@@ -74,11 +74,18 @@ export function acpTranscript(logPath: string, hooks: AcpTranscriptHooks = {}): 
   const tools = new Set<string>();
   let root: string | undefined;
   let open: { kind: "text" | "thinking"; id: string; text: string } | undefined;
+  let lastError: string | undefined;
+
+  const error = (text: string) => {
+    builder.error(text);
+    lastError = text;
+  };
 
   const flush = () => {
     if (!open) return;
     if (open.kind === "text") builder.text(open.text);
     else builder.thinking(open.text);
+    if (open.text.trim() !== "") lastError = undefined;
     open = undefined;
   };
 
@@ -122,19 +129,25 @@ export function acpTranscript(logPath: string, hooks: AcpTranscriptHooks = {}): 
       case "tool_call_update":
         flush();
         tool(update, at);
+        lastError = undefined;
         break;
       case "notice":
         if (update.severity === "error") {
           flush();
-          builder.error(nonEmpty(update.title) ?? "error");
+          error(nonEmpty(update.title) ?? "error");
         }
         break;
-      case "state_update":
-        if (update.state === "idle" && update.stopReason === "error") {
-          flush();
-          builder.error((isObject(update.error) ? nonEmpty(update.error.message) : undefined) ?? "the agent reported an error");
+      case "state_update": {
+        if (update.state !== "idle") break;
+        flush();
+        const message = isObject(update.error) ? nonEmpty(update.error.message) : undefined;
+        if (message !== undefined) {
+          if (lastError === undefined || !(message.startsWith(lastError) || lastError.startsWith(message))) error(message);
+        } else if (update.stopReason === "error" && lastError === undefined) {
+          error("the agent reported an error");
         }
         break;
+      }
     }
   }
   flush();

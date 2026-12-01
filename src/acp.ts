@@ -10,7 +10,8 @@ import type { SessionStore } from "./sessions.js";
 import type { RunResult } from "./types.js";
 
 const PROTOCOL_VERSION = 2;
-const EXIT_GRACE_MS = 3000;
+const EXIT_GRACE_MS = 6000;
+const CLOSE_WAIT_MS = 1000;
 const DEFAULT_IDLE_GRACE_MS = 1000;
 
 type Json = Record<string, unknown>;
@@ -63,6 +64,14 @@ function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" && value !== "" ? value : fallback;
 }
 
+function within(promise: Promise<void>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<boolean>((done) => {
+    timer = setTimeout(() => done(false), ms);
+  });
+  return Promise.race([promise.then(() => true), late]).finally(() => clearTimeout(timer));
+}
+
 function choosePermission(params: unknown): Json {
   const options = isObject(params) && Array.isArray(params.options) ? params.options.filter(isObject) : [];
   for (const kind of ["allow_once", "allow_always"]) {
@@ -77,6 +86,7 @@ class Connection {
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly logStream: WriteStream;
   private readonly logClosed: Promise<void>;
+  private readonly exited: Promise<void>;
   private readonly closed: Promise<void>;
   private readonly pending = new Map<number, Pending>();
   private readonly messages = new Map<string, string>();
@@ -87,6 +97,9 @@ class Connection {
   private prompted = false;
   private lastMessageId: string | undefined;
   private idleTimer: NodeJS.Timeout | undefined;
+  private exitTimer: NodeJS.Timeout | undefined;
+  private pendingEnd: TurnEnd | undefined;
+  private lastNotice: string | undefined;
   private turnDone: ((end: TurnEnd) => void) | undefined;
   private turnFailed: ((err: Error) => void) | undefined;
 
@@ -115,19 +128,29 @@ class Connection {
     this.child.stdin.on("error", () => {});
     this.child.stdout.on("error", () => {});
     this.child.stderr.on("error", () => {});
-    this.closed = new Promise((done) => {
-      this.child.on("error", (err) => {
-        this.fail(new Error(`start ${opts.agent}: ${err.message}`));
-        done();
-      });
-      this.child.on("close", (code, signal) => {
-        stdout.end();
-        stderr.end();
-        const base = code === null ? `${opts.agent} was terminated by signal ${signal ?? "unknown"}` : `${opts.agent} exited with code ${code}`;
-        this.fail(new Error(this.lastStderr === "" ? base : `${base}: ${this.lastStderr}`));
+    this.child.on("error", (err) => this.fail(new Error(`start ${opts.agent}: ${err.message}`)));
+    this.exited = new Promise((done) => {
+      this.child.on("error", () => done());
+      this.child.on("exit", (code, signal) => {
+        this.exitTimer = setTimeout(() => this.fail(this.exitFailure(code, signal)), CLOSE_WAIT_MS);
         done();
       });
     });
+    this.closed = new Promise((done) => {
+      this.child.on("error", () => done());
+      this.child.on("close", (code, signal) => {
+        stdout.end();
+        stderr.end();
+        clearTimeout(this.exitTimer);
+        this.fail(this.exitFailure(code, signal));
+        done();
+      });
+    });
+  }
+
+  private exitFailure(code: number | null, signal: NodeJS.Signals | null): Error {
+    const base = code === null ? `${this.opts.agent} was terminated by signal ${signal ?? "unknown"}` : `${this.opts.agent} exited with code ${code}`;
+    return new Error(this.lastStderr === "" ? base : `${base}: ${this.lastStderr}`);
   }
 
   async run(): Promise<RunResult> {
@@ -135,7 +158,8 @@ class Connection {
       const end = await this.converse();
       const text = this.replyText();
       if (end.stopReason === "end_turn" || end.stopReason === "") return { text };
-      if (end.stopReason === "error") return { text, error: end.error ?? "the agent reported an error" };
+      if (end.error !== undefined) return { text, error: end.error };
+      if (end.stopReason === "error") return { text, error: this.lastNotice ?? "the agent reported an error" };
       return { text, error: `the agent stopped: ${end.stopReason}` };
     } catch (err) {
       return { text: this.replyText(), error: errorMessage(err) };
@@ -145,16 +169,12 @@ class Connection {
   async close(): Promise<void> {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.child.stdin.end();
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<void>((done) => {
-      timer = setTimeout(() => {
-        this.child.kill("SIGKILL");
-        done();
-      }, EXIT_GRACE_MS);
-    });
-    await Promise.race([this.closed, late]);
-    clearTimeout(timer);
-    await this.closed;
+    if (!(await within(this.exited, EXIT_GRACE_MS))) {
+      this.child.kill("SIGKILL");
+      await within(this.exited, EXIT_GRACE_MS);
+    }
+    await within(this.closed, CLOSE_WAIT_MS);
+    clearTimeout(this.exitTimer);
     this.logStream.end();
     await this.logClosed;
   }
@@ -295,16 +315,22 @@ class Connection {
       }
       return;
     }
+    if (update.sessionUpdate === "notice" && update.severity === "error") {
+      this.lastNotice = stringOr(update.title, this.lastNotice ?? "");
+      return;
+    }
     if (update.sessionUpdate !== "state_update") return;
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = undefined;
     }
+    this.pendingEnd = undefined;
     const background = Array.isArray(update.background) ? update.background : [];
     if (update.state !== "idle" || background.length > 0) return;
     const error = isObject(update.error) ? stringOr(update.error.message, "") : "";
     const end: TurnEnd = { stopReason: stringOr(update.stopReason, "") };
     if (error !== "") end.error = error;
+    this.pendingEnd = end;
     this.idleTimer = setTimeout(() => this.turnDone?.(end), this.opts.idleGraceMs ?? DEFAULT_IDLE_GRACE_MS);
   }
 
@@ -317,6 +343,11 @@ class Connection {
     this.exitError = err;
     for (const waiter of this.pending.values()) waiter.reject(err);
     this.pending.clear();
+    if (this.pendingEnd) {
+      if (this.idleTimer) clearTimeout(this.idleTimer);
+      this.turnDone?.(this.pendingEnd);
+      return;
+    }
     this.turnFailed?.(err);
   }
 }

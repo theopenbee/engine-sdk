@@ -153,6 +153,27 @@ test("errors", () => {
   ]);
 });
 
+test("an error the notice already showed is not repeated", () => {
+  const path = writeLog([
+    opened,
+    update({ sessionUpdate: "notice", severity: "error", title: "HTTP 400: bad request" }),
+    update({ sessionUpdate: "state_update", state: "idle", stopReason: "error", error: { code: -32603, message: "HTTP 400: bad request\n{\"detail\": \"x\"}" }, background: [] }),
+  ]);
+  assert.deepEqual(acpTranscript(path), [{ type: "error", text: "HTTP 400: bad request" }]);
+});
+
+test("any stop that carries an error message shows it", () => {
+  const path = writeLog([
+    opened,
+    chunk("a1", "Working."),
+    update({ sessionUpdate: "state_update", state: "idle", stopReason: "_budget", error: { code: -32603, message: "the cost budget (budget_usd) is used up" }, background: [] }),
+  ]);
+  assert.deepEqual(acpTranscript(path), [
+    { type: "text", text: "Working." },
+    { type: "error", text: "the cost budget (budget_usd) is used up" },
+  ]);
+});
+
 test("updates before the session opens are skipped", () => {
   const path = writeLog([
     update({ sessionUpdate: "state_update", state: "idle", stopReason: "error", background: [] }),

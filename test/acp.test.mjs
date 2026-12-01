@@ -153,7 +153,7 @@ test("unknown agent request", async () => {
     turn: [{ request: { method: "fs/read_text_file", params: { sessionId: "s_new", path: "/etc/hosts" } } }, chunk("a1", "fine"), idle()],
   });
   assert.deepEqual(result, { text: "fine" });
-  const answer = sent.find((m) => m.method === undefined && m.id === 1000);
+  const answer = sent.find((m) => m.method === undefined && m.id === "oi-1");
   assert.equal(answer.error.code, -32601);
 });
 
@@ -164,6 +164,20 @@ test("stop reasons", async () => {
   assert.deepEqual(bare.result, { text: "", error: "the agent reported an error" });
   const cut = await run({ turn: [chunk("a1", "long"), idle("max_tokens")] });
   assert.deepEqual(cut.result, { text: "long", error: "the agent stopped: max_tokens" });
+});
+
+test("a stop that carries an error message reports it", async () => {
+  const budget = await run({ turn: [chunk("a1", "so far"), idle("_budget", { error: { code: -32603, message: "the cost budget (budget_usd) is used up" } })] });
+  assert.deepEqual(budget.result, { text: "so far", error: "the cost budget (budget_usd) is used up" });
+  const noticed = await run({
+    turn: [{ update: { sessionUpdate: "notice", severity: "error", title: "rate limited" } }, idle("error")],
+  });
+  assert.deepEqual(noticed.result, { text: "", error: "rate limited" });
+});
+
+test("an agent that exits during the idle grace keeps the result", async () => {
+  const { result } = await run({ turn: [chunk("a1", "all done"), idle(), { exit: 0 }] });
+  assert.deepEqual(result, { text: "all done" });
 });
 
 test("waits for background work", async () => {

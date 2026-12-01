@@ -5,7 +5,7 @@ const scenario = JSON.parse(readFileSync(process.env.ACP_SCENARIO, "utf8"));
 const record = process.env.ACP_RECORD;
 const waiting = new Map();
 let open;
-let nextId = 1000;
+let nextId = 1;
 
 function send(msg) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
@@ -24,7 +24,7 @@ function update(sessionId, body) {
 }
 
 function request(method, params) {
-  const id = nextId++;
+  const id = `oi-${nextId++}`;
   send({ id, method, params });
   return new Promise((resolve) => waiting.set(id, resolve));
 }
