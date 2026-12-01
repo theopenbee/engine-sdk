@@ -125,6 +125,53 @@ async transcript(req) {
 }
 ```
 
+## ACP agents
+
+`runAcp` drives an agent that speaks [ACP](https://agentclientprotocol.com) version 2 over stdio, so an engine for such an agent does not parse a CLI's output at all. It starts the agent, opens or resumes the session, sends the prompt and waits until the agent is idle with no background work left.
+
+```js
+import { acpTranscript, findCli, openSessionStore, runAcp, runEngine } from "@theopenbee/engine-sdk";
+import { join } from "node:path";
+
+runEngine({
+  async run(req) {
+    const p = req.params;
+    return runAcp({
+      agent: "myagent",
+      command: findCli(req.config, "myagent"),
+      args: ["acp", ...p.extra_args],
+      cwd: p.work_dir,
+      prompt: p.prompt,
+      logPath: p.log_path,
+      sessions: openSessionStore(join(req.state_dir, "sessions")),
+      sessionId: p.session_id,
+      resume: p.resume,
+      model: p.model,
+      mcp: p.mcp,
+      clientInfo: { name: "openbee-engine-myagent", version: "0.1.0" },
+    });
+  },
+  async transcript(req) {
+    return acpTranscript(req.params.log_path);
+  },
+  // check, usage, models
+});
+```
+
+| Option | Use |
+|---|---|
+| `agent` | Name used in errors: `myagent does not speak ACP v2`, `myagent exited with code 1: <last stderr line>`. |
+| `command`, `args`, `cwd`, `env` | How to start the agent, as for `spawnCli`. |
+| `sessions`, `sessionId`, `resume` | openbee's session id is mapped to the agent's in the store. With `resume` the stored session is resumed; when the agent no longer has it, or there is none, a new session starts and the mapping is replaced. |
+| `model` | Set with `session/set_config_option` (`configId: "model"`) after the session opens. An unknown model fails the run with the agent's message. |
+| `mcp` | Passed as an `http` server in `mcpServers`, with `Authorization: Bearer <value of api_key_env>`, when the agent advertises `session.mcp.http`. |
+| `clientInfo` | Sent as `info` in `initialize`. |
+| `idleGraceMs` | How long an idle agent stays idle before the run ends (default 1000), in case it starts a turn of its own. |
+
+The result is the reply text, the text of the agent's last message. A stop reason other than `end_turn` becomes the run's error (`error` uses the agent's message). Permission requests are answered with the first `allow_once` option, else `allow_always`, else cancelled; start the agent in a mode that does not ask. Other requests from the agent get `-32601`.
+
+The log at `log_path` holds one JSON line per message from the agent, `{"at": <ms>, "msg": <message>}`, a `{"at": <ms>, "session": "<id>"}` line once the session is open, and the agent's stderr. Messages sent to the agent are not logged, so the API key never reaches the file. `acpTranscript(logPath, hooks?)` turns that log into transcript steps for the opened session (sub-agent sessions are skipped). Tools take their kind from the ACP `kind`, their summary from `rawInput` (`command`, `path`, `file_path`, `pattern`, `query`, `url`) or the title, and their diff from `diff` content; `hooks.diff(name, rawInput)` supplies one for agents that send none.
+
 ## Minimal plugin
 
 ```js
@@ -175,6 +222,9 @@ runEngine({
 | `TranscriptBuilder` | Collects transcript steps. `text`, `thinking` and `error` add steps (blank `text` and `thinking` are ignored and consecutive `text` merges); `toolStart(id, { kind, name, summary?, diff? }, at?)` adds a running tool; `toolEnd(id, { output?, isError?, diff? }, at?)` finishes it (an unknown `id` is ignored; a non-blank `diff` replaces the one from `toolStart`) and sets `duration_ms` from the two `at` timestamps in milliseconds; `steps()` returns the steps with every limit applied. |
 | `readJsonLines(path)` | Reads a log file and returns its JSON objects. Blank lines, lines that are not JSON, lines that are not objects and a truncated last line are skipped; a missing file gives `[]`. |
 | `stripMcpPrefix(name)` | Removes the `mcp__<server>__` prefix: `mcp__openbee__send_message` becomes `send_message`. |
+| `runAcp(opts)` | Runs one prompt against an ACP v2 agent; see [ACP agents](#acp-agents). |
+| `acpTranscript(logPath, hooks?)` | Transcript steps from a `runAcp` log; see [ACP agents](#acp-agents). |
+| `SessionStore`, `openSessionStore(dir)` | Maps openbee session ids to an agent's own ids, one file per session under `dir` (`openSessionStore` creates it), written atomically. `get(id)` returns `undefined` for unknown or path-like ids; `set(id, value)` throws for path-like ids. |
 | `log.info/warn/error(msg)` | Writes a line to stderr. |
 
 ## Process rules
