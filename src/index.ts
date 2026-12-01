@@ -6,3 +6,5 @@ export type { CliCommand } from "./cli.js";
 export { SessionStore, openSessionStore } from "./sessions.js";
 export { runAcp } from "./acp.js";
 export type { AcpRunOptions } from "./acp.js";
+export { acpTranscript } from "./acp-transcript.js";
+export type { AcpTranscriptHooks } from "./acp-transcript.js";
