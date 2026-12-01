@@ -4,3 +4,5 @@ export { TranscriptBuilder, readJsonLines, stripMcpPrefix } from "./transcript.j
 export { findCli, spawnCli, cliVersion, execCli, resolveCli } from "./cli.js";
 export type { CliCommand } from "./cli.js";
 export { SessionStore, openSessionStore } from "./sessions.js";
+export { runAcp } from "./acp.js";
+export type { AcpRunOptions } from "./acp.js";

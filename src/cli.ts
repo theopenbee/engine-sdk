@@ -134,7 +134,7 @@ export function execCli(
   );
 }
 
-function lineSplitter(onLine: (line: string) => void) {
+export function lineSplitter(onLine: (line: string) => void) {
   const decoder = new StringDecoder("utf8");
   let pending = "";
   const emit = (line: string) => onLine(line.endsWith("\r") ? line.slice(0, -1) : line);
