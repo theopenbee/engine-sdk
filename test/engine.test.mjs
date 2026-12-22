@@ -174,6 +174,14 @@ for (const runtime of runtimes) {
     });
   });
 
+  t("transcript passes the run usage through", async () => {
+    const logPath = join(scratch, "usage.log");
+    const usage = { model: "m1", input_tokens: 10, output_tokens: 5, cache_creation_tokens: 2, cache_read_tokens: 100 };
+    writeFileSync(logPath, [{ kind: "text", text: "done" }, { kind: "usage", usage }].map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const res = singleResponse(await runPlugin(runtime, baseRequest("transcript", { log_path: logPath })));
+    assert.deepEqual(res, { result: { steps: [{ type: "text", text: "done" }], usage: [usage] } });
+  });
+
   t("transcript of a missing log is an empty list", async () => {
     const res = singleResponse(await runPlugin(runtime, baseRequest("transcript", { log_path: join(scratch, "absent.log") })));
     assert.deepEqual(res, { result: { steps: [] } });

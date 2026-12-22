@@ -64,10 +64,15 @@ export interface TranscriptParams {
   log_path: string;
 }
 
+export interface TranscriptResult {
+  steps: TranscriptStep[];
+  usage?: TokenUsage[];
+}
+
 export interface Engine {
   check(req: EngineRequest<Record<string, never>>): Promise<CheckResult>;
   run(req: EngineRequest<RunParams>): Promise<RunResult>;
   usage(req: EngineRequest<{ session_ids: string[] }>): Promise<Record<string, TokenUsage[]>>;
   models?(req: EngineRequest<Record<string, never>>): Promise<ModelInfo[]>;
-  transcript?(req: EngineRequest<TranscriptParams>): Promise<TranscriptStep[]>;
+  transcript?(req: EngineRequest<TranscriptParams>): Promise<TranscriptStep[] | TranscriptResult>;
 }

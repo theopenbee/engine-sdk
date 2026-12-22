@@ -51,7 +51,7 @@ Response, exactly one line:
 | `run` | `{ role, work_dir, prompt, session_id, resume, extra_args, log_path, model?, mcp? }` | `{ text, error? }` |
 | `usage` | `{ session_ids }` | `{ usage: { <session_id>: TokenUsage[] } }` |
 | `models` | `{}` | `{ models: ModelInfo[] }` |
-| `transcript` | `{ log_path }` | `{ steps: TranscriptStep[] }` |
+| `transcript` | `{ log_path }` | `{ steps: TranscriptStep[], usage?: TokenUsage[] }` |
 
 `model` is the worker's model for this engine; openbee leaves it out when none is set, and the engine then uses its own default. `mcp` is `{ name, url, api_key_env }`: the MCP server the CLI should use and the name of the environment variable that holds its API key. `models` lists the models openbee suggests for a worker; `id` is what openbee later sends as `model`. openbee runs it with the Env settings but without `OPENBEE_API_KEY`, so provider keys set there are visible. `check`, `models` and `transcript` must finish within 30 seconds and `usage` within 60 seconds; `run` is only bounded by openbee stopping the task.
 
@@ -63,7 +63,7 @@ interface Engine {
   run(req: EngineRequest<RunParams>): Promise<RunResult>;
   usage(req: EngineRequest<{ session_ids: string[] }>): Promise<Record<string, TokenUsage[]>>;
   models?(req: EngineRequest<Record<string, never>>): Promise<ModelInfo[]>;
-  transcript?(req: EngineRequest<TranscriptParams>): Promise<TranscriptStep[]>;
+  transcript?(req: EngineRequest<TranscriptParams>): Promise<TranscriptStep[] | TranscriptResult>;
 }
 
 interface CheckResult { version: string; path: string }
@@ -77,6 +77,7 @@ interface TokenUsage {
 }
 interface ModelInfo { id: string; name?: string }
 interface TranscriptParams { log_path: string }
+interface TranscriptResult { steps: TranscriptStep[]; usage?: TokenUsage[] }
 type ToolKind = "command" | "read" | "edit" | "search" | "web" | "message" | "other";
 type TranscriptStep =
   | { type: "text" | "thinking" | "error"; text: string }
@@ -96,7 +97,9 @@ type TranscriptStep =
 
 ## Transcript
 
-`transcript` is optional. openbee calls it to show what a finished or running task did: the engine reads the log file `run` wrote to `log_path` and returns the steps in order, oldest first. `runEngine` wraps the result as `{ "steps": ... }`; an engine without `transcript` answers `unknown method "transcript"`, which openbee treats as "no transcript available".
+`transcript` is optional. openbee calls it to show what a finished or running task did: the engine reads the log file `run` wrote to `log_path` and returns the steps in order, oldest first. `runEngine` wraps a list as `{ "steps": ... }`; an engine without `transcript` answers `unknown method "transcript"`, which openbee treats as "no transcript available".
+
+To also show the tokens the run used, return `{ steps, usage }` instead: `usage` lists `TokenUsage` per model for this run so far, read from the same log (use `""` as the model when the log doesn't name it). `[]` means nothing used yet; leaving `usage` out means the engine can't tell, and openbee shows no token count.
 
 | Step | Fields |
 |---|---|

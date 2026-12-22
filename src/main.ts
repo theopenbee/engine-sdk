@@ -1,6 +1,6 @@
 import { format } from "node:util";
 
-import type { Engine, EngineRequest, RunParams, TranscriptParams } from "./types.js";
+import type { Engine, EngineRequest, RunParams, TranscriptParams, TranscriptResult, TranscriptStep } from "./types.js";
 
 const PROTOCOL_VERSION = 1;
 
@@ -67,6 +67,11 @@ function parseRequest(raw: string): EngineRequest<unknown> {
   return req;
 }
 
+function transcriptResult(out: TranscriptStep[] | TranscriptResult): TranscriptResult {
+  if (Array.isArray(out)) return { steps: out };
+  return out.usage === undefined ? { steps: out.steps } : { steps: out.steps, usage: out.usage };
+}
+
 async function dispatch(engine: Engine, req: EngineRequest<unknown>): Promise<unknown> {
   switch (req.method) {
     case "check":
@@ -81,7 +86,7 @@ async function dispatch(engine: Engine, req: EngineRequest<unknown>): Promise<un
       if (!engine.transcript) {
         throw new Error(`unknown method "${req.method}"`);
       }
-      return { steps: await engine.transcript(req as EngineRequest<TranscriptParams>) };
+      return transcriptResult(await engine.transcript(req as EngineRequest<TranscriptParams>));
     default:
       throw new Error(`unknown method "${String(req.method)}"`);
   }

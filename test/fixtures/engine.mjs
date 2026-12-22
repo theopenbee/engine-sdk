@@ -52,13 +52,15 @@ await runEngine({
   async transcript(req) {
     if (req.config.transcript === "boom") throw new Error("transcript failed");
     const builder = new TranscriptBuilder();
+    let usage;
     for (const line of readJsonLines(req.params.log_path)) {
+      if (line.kind === "usage") usage = [...(usage ?? []), line.usage];
       if (line.kind === "text") builder.text(line.text);
       if (line.kind === "thinking") builder.thinking(line.text);
       if (line.kind === "error") builder.error(line.text);
       if (line.kind === "start") builder.toolStart(line.id, { kind: line.tool, name: stripMcpPrefix(line.name), summary: line.summary }, line.at);
       if (line.kind === "end") builder.toolEnd(line.id, { output: line.output, isError: line.isError }, line.at);
     }
-    return builder.steps();
+    return usage === undefined ? builder.steps() : { steps: builder.steps(), usage };
   },
 });
