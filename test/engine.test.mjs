@@ -134,6 +134,21 @@ for (const runtime of runtimes) {
     assert.deepEqual(res, { result: { models: [{ id: "fake/large", name: "Fake Large" }, { id: "fake/small" }] } });
   });
 
+  t("models passes efforts through", async () => {
+    const res = singleResponse(await runPlugin(runtime, { ...baseRequest("models", {}), config: { models: "efforts" } }));
+    assert.deepEqual(res, {
+      result: {
+        models: [{ id: "fake/large", efforts: ["low", "high"], default_effort: "low" }],
+        efforts: ["low", "medium", "high"],
+      },
+    });
+  });
+
+  t("models accepts an object without efforts", async () => {
+    const res = singleResponse(await runPlugin(runtime, { ...baseRequest("models", {}), config: { models: "object" } }));
+    assert.deepEqual(res, { result: { models: [{ id: "fake/small" }] } });
+  });
+
   t("models failure becomes an error response", async () => {
     const res = singleResponse(await runPlugin(runtime, { ...baseRequest("models", {}), config: { models: "boom" } }));
     assert.deepEqual(res, { error: { message: "listing failed" } });

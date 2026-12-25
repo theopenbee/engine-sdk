@@ -1,6 +1,6 @@
 import { format } from "node:util";
 
-import type { Engine, EngineRequest, RunParams, TranscriptParams, TranscriptResult, TranscriptStep } from "./types.js";
+import type { Engine, EngineRequest, ModelInfo, ModelsResult, RunParams, TranscriptParams, TranscriptResult, TranscriptStep } from "./types.js";
 
 const PROTOCOL_VERSION = 1;
 
@@ -67,6 +67,11 @@ function parseRequest(raw: string): EngineRequest<unknown> {
   return req;
 }
 
+function modelsResult(out: ModelInfo[] | ModelsResult): ModelsResult {
+  if (Array.isArray(out)) return { models: out };
+  return out.efforts === undefined ? { models: out.models } : { models: out.models, efforts: out.efforts };
+}
+
 function transcriptResult(out: TranscriptStep[] | TranscriptResult): TranscriptResult {
   if (Array.isArray(out)) return { steps: out };
   return out.usage === undefined ? { steps: out.steps } : { steps: out.steps, usage: out.usage };
@@ -81,7 +86,7 @@ async function dispatch(engine: Engine, req: EngineRequest<unknown>): Promise<un
     case "usage":
       return { usage: await engine.usage(req as EngineRequest<{ session_ids: string[] }>) };
     case "models":
-      return { models: engine.models ? await engine.models(req as EngineRequest<Record<string, never>>) : [] };
+      return engine.models ? modelsResult(await engine.models(req as EngineRequest<Record<string, never>>)) : { models: [] };
     case "transcript":
       if (!engine.transcript) {
         throw new Error(`unknown method "${req.method}"`);

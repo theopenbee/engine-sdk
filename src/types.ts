@@ -19,6 +19,7 @@ export interface RunParams {
   extra_args: string[];
   log_path: string;
   model?: string;
+  effort?: string;
   mcp?: { name: string; url: string; api_key_env: string };
 }
 
@@ -43,6 +44,13 @@ export interface TokenUsage {
 export interface ModelInfo {
   id: string;
   name?: string;
+  efforts?: string[];
+  default_effort?: string;
+}
+
+export interface ModelsResult {
+  models: ModelInfo[];
+  efforts?: string[];
 }
 
 export type ToolKind = "command" | "read" | "edit" | "search" | "web" | "message" | "other";
@@ -73,6 +81,6 @@ export interface Engine {
   check(req: EngineRequest<Record<string, never>>): Promise<CheckResult>;
   run(req: EngineRequest<RunParams>): Promise<RunResult>;
   usage(req: EngineRequest<{ session_ids: string[] }>): Promise<Record<string, TokenUsage[]>>;
-  models?(req: EngineRequest<Record<string, never>>): Promise<ModelInfo[]>;
+  models?(req: EngineRequest<Record<string, never>>): Promise<ModelInfo[] | ModelsResult>;
   transcript?(req: EngineRequest<TranscriptParams>): Promise<TranscriptStep[] | TranscriptResult>;
 }

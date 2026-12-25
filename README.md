@@ -48,12 +48,12 @@ Response, exactly one line:
 | Method | `params` | `result` |
 |---|---|---|
 | `check` | `{}` | `{ version, path }` |
-| `run` | `{ role, work_dir, prompt, session_id, resume, extra_args, log_path, model?, mcp? }` | `{ text, error? }` |
+| `run` | `{ role, work_dir, prompt, session_id, resume, extra_args, log_path, model?, effort?, mcp? }` | `{ text, error? }` |
 | `usage` | `{ session_ids }` | `{ usage: { <session_id>: TokenUsage[] } }` |
-| `models` | `{}` | `{ models: ModelInfo[] }` |
+| `models` | `{}` | `{ models: ModelInfo[], efforts?: string[] }` |
 | `transcript` | `{ log_path }` | `{ steps: TranscriptStep[], usage?: TokenUsage[] }` |
 
-`model` is the worker's model for this engine; openbee leaves it out when none is set, and the engine then uses its own default. `mcp` is `{ name, url, api_key_env }`: the MCP server the CLI should use and the name of the environment variable that holds its API key. `models` lists the models openbee suggests for a worker; `id` is what openbee later sends as `model`. openbee runs it with the Env settings but without `OPENBEE_API_KEY`, so provider keys set there are visible. `check`, `models` and `transcript` must finish within 30 seconds and `usage` within 60 seconds; `run` is only bounded by openbee stopping the task.
+`model` is the worker's model for this engine; openbee leaves it out when none is set, and the engine then uses its own default. `effort` is the thinking depth, one of the levels `models` reported or a value the user typed; it is also left out when none is set. Pass it to the CLI's own option, and keep the value from `extra_args` when they already set one. `mcp` is `{ name, url, api_key_env }`: the MCP server the CLI should use and the name of the environment variable that holds its API key. `models` lists the models openbee suggests for a worker; `id` is what openbee later sends as `model`. `efforts` on the result lists the thinking levels in the CLI's own words, weakest first; return it only when the engine passes `effort` on, and `[]` when the levels cannot be listed. A model's own `efforts` and `default_effort` replace the engine's list for that model. openbee runs it with the Env settings but without `OPENBEE_API_KEY`, so provider keys set there are visible. `check`, `models` and `transcript` must finish within 30 seconds and `usage` within 60 seconds; `run` is only bounded by openbee stopping the task.
 
 ## The Engine interface
 
@@ -62,7 +62,7 @@ interface Engine {
   check(req: EngineRequest<Record<string, never>>): Promise<CheckResult>;
   run(req: EngineRequest<RunParams>): Promise<RunResult>;
   usage(req: EngineRequest<{ session_ids: string[] }>): Promise<Record<string, TokenUsage[]>>;
-  models?(req: EngineRequest<Record<string, never>>): Promise<ModelInfo[]>;
+  models?(req: EngineRequest<Record<string, never>>): Promise<ModelInfo[] | ModelsResult>;
   transcript?(req: EngineRequest<TranscriptParams>): Promise<TranscriptStep[] | TranscriptResult>;
 }
 
@@ -75,7 +75,8 @@ interface TokenUsage {
   cache_creation_tokens: number;
   cache_read_tokens: number;
 }
-interface ModelInfo { id: string; name?: string }
+interface ModelInfo { id: string; name?: string; efforts?: string[]; default_effort?: string }
+interface ModelsResult { models: ModelInfo[]; efforts?: string[] }
 interface TranscriptParams { log_path: string }
 interface TranscriptResult { steps: TranscriptStep[]; usage?: TokenUsage[] }
 type ToolKind = "command" | "read" | "edit" | "search" | "web" | "message" | "other";
@@ -93,7 +94,7 @@ type TranscriptStep =
     };
 ```
 
-`runEngine(engine)` reads the request, dispatches on `method` and writes the response. `usage` returns a map from session id to its token usage; `runEngine` wraps it as `{ "usage": ... }` for you. `models` is optional and returns the model list, wrapped as `{ "models": ... }`; an engine without it answers `{ "models": [] }`.
+`runEngine(engine)` reads the request, dispatches on `method` and writes the response. `usage` returns a map from session id to its token usage; `runEngine` wraps it as `{ "usage": ... }` for you. `models` is optional and returns the model list, wrapped as `{ "models": ... }`, or a `ModelsResult` when it also reports `efforts`; an engine without it answers `{ "models": [] }`.
 
 ## Transcript
 

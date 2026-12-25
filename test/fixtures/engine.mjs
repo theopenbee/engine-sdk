@@ -47,6 +47,14 @@ await runEngine({
   },
   async models(req) {
     if (req.config.models === "boom") throw new Error("listing failed");
+    if (req.config.models === "efforts") {
+      return {
+        models: [{ id: "fake/large", efforts: ["low", "high"], default_effort: "low" }],
+        efforts: ["low", "medium", "high"],
+        extra: "dropped",
+      };
+    }
+    if (req.config.models === "object") return { models: [{ id: "fake/small" }] };
     return [{ id: "fake/large", name: "Fake Large" }, { id: "fake/small" }];
   },
   async transcript(req) {
